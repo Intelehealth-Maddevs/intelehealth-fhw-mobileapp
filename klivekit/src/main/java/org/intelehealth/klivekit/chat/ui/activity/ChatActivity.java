@@ -8,12 +8,10 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
-import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -33,6 +31,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultCallback;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.LayoutRes;
 import androidx.annotation.NonNull;
@@ -750,8 +749,9 @@ public class ChatActivity extends AppCompatActivity {
             });
 
     private void galleryStart() {
-        Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-        mStartForGalleryResult.launch(intent);
+        mStartForGalleryResult.launch(new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                .build());
     }
 
     private void browseStartForPdf() {
@@ -850,53 +850,28 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
-    ActivityResultLauncher<Intent> mStartForGalleryResult = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
-            new ActivityResultCallback<ActivityResult>() {
-                @Override
-                public void onActivityResult(ActivityResult result) {
-                    if (result.getResultCode() == Activity.RESULT_OK) {
-                        Intent data = result.getData();
-                        String currentPhotoPath = "";
-                        if (data != null) {
-                            Uri selectedImage = data.getData();
-                            String[] filePath = {MediaStore.Images.Media.DATA};
-                            Cursor c = getContentResolver().query(selectedImage, filePath, null, null, null);
-                            c.moveToFirst();
-                            int columnIndex = c.getColumnIndex(filePath[0]);
-                            String picturePath = c.getString(columnIndex);
-                            c.close();
-                            //Bitmap thumbnail = (BitmapFactory.decodeFile(picturePath));
-                            Log.v("path", picturePath + "");
-
-                            // copy & rename the file
-                            String finalImageName = UUID.randomUUID().toString();
-                            currentPhotoPath = mImagePathRoot + finalImageName + ".jpg";
-                            BitmapUtils.copyFile(picturePath, currentPhotoPath);
-
-                            // Handle the Intent
-
-
-                            //physicalExamMap.setImagePath(mCurrentPhotoPath);
-                            Log.i(TAG, currentPhotoPath);
-                            if (!RealPathUtil.isFileLessThan512Kb(new File(currentPhotoPath))) {
-                                Toast.makeText(ChatActivity.this, getResources().getString(R.string.max_doc_size_toast), Toast.LENGTH_SHORT).show();
-                                return;
-                            }
-                            ChatMessage message = new ChatMessage();
-                            message.setFromUser(mFromUUId);
-                            message.setToUser(mToUUId);
-                            message.setPatientId(mPatientUUid);
-                            message.setMessage(".jpg");
-                            message.setType("attachment");
-                            message.setLoading(true);
-                            addNewMessage(message);
-                            AwsS3Utils.saveFileToS3Cloud(ChatActivity.this, mVisitUUID, currentPhotoPath);
-
-                        } else {
-                            Toast.makeText(ChatActivity.this, getResources().getString(R.string.unable_to_pick_data), Toast.LENGTH_SHORT).show();
-                        }
-
+    ActivityResultLauncher<PickVisualMediaRequest> mStartForGalleryResult = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), selectedImage -> {
+                if (selectedImage == null) return;
+                String currentPhotoPath = ChatActivity.this.mImagePathRoot + UUID.randomUUID() + ".jpg";
+                try {
+                    BitmapUtils.copyUriToFile(this, selectedImage, currentPhotoPath);
+                    if (!RealPathUtil.isFileLessThan512Kb(new File(currentPhotoPath))) {
+                        new File(currentPhotoPath).delete();
+                        Toast.makeText(this, R.string.max_doc_size_toast, Toast.LENGTH_SHORT).show();
+                        return;
                     }
+                    ChatMessage message = new ChatMessage();
+                    message.setFromUser(mFromUUId);
+                    message.setToUser(mToUUId);
+                    message.setPatientId(mPatientUUid);
+                    message.setMessage(".jpg");
+                    message.setType("attachment");
+                    message.setLoading(true);
+                    addNewMessage(message);
+                    AwsS3Utils.saveFileToS3Cloud(this, mVisitUUID, currentPhotoPath);
+                } catch (IOException | RuntimeException e) {
+                    Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
                 }
             });
 

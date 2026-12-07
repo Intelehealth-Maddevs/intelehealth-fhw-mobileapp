@@ -45,7 +45,7 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintJob;
 import android.print.PrintManager;
-import android.provider.MediaStore;
+import java.io.IOException;
 import android.text.Html;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
@@ -73,6 +73,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultCallback;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -179,7 +180,6 @@ import okhttp3.ResponseBody;
  */
 public class VisitSummaryActivity_New extends LocalConfigActivity implements AdapterInterface, NetworkUtils.InternetCheckUpdateInterface {
     private static final String TAG = VisitSummaryActivity_New.class.getSimpleName();
-    private static final int PICK_IMAGE_FROM_GALLERY = 2001;
     SQLiteDatabase db;
     Button btn_vs_sendvisit;
     private Context context;
@@ -317,6 +317,8 @@ public class VisitSummaryActivity_New extends LocalConfigActivity implements Ada
     private static final int GROUP_PERMISSION_REQUEST = 1000;
     private static final int DIALOG_CAMERA_PERMISSION_REQUEST = 3000;
     private static final int DIALOG_GALLERY_PERMISSION_REQUEST = 4000;
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), this::savePickedImage);
     Button btnAppointment;
     private FrameLayout filter_framelayout;
     private View hl_2, hl_1;
@@ -2080,12 +2082,7 @@ public class VisitSummaryActivity_New extends LocalConfigActivity implements Ada
     private boolean checkAndRequestPermissions() {
         List<String> listPermissionsNeeded = new ArrayList<>();
 
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2) {
-            int readMediaImagesPermission = ActivityCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES);
-            if (readMediaImagesPermission != PackageManager.PERMISSION_GRANTED) {
-                listPermissionsNeeded.add(Manifest.permission.READ_MEDIA_IMAGES);
-            }
-        } else {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
             int readExternalStoragePermission = ActivityCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE);
             if (readExternalStoragePermission != PackageManager.PERMISSION_GRANTED) {
                 listPermissionsNeeded.add(Manifest.permission.READ_EXTERNAL_STORAGE);
@@ -2122,29 +2119,7 @@ public class VisitSummaryActivity_New extends LocalConfigActivity implements Ada
 
         }
 
-        if (id == 1) {
-            if (Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2) {
-                int readMediaImagesPermission = ActivityCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES);
-                if (readMediaImagesPermission != PackageManager.PERMISSION_GRANTED) {
-                    listPermissionsNeeded.add(Manifest.permission.READ_MEDIA_IMAGES);
-                }
-            } else {
-                int readExternalStoragePermission = ActivityCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE);
-                if (readExternalStoragePermission != PackageManager.PERMISSION_GRANTED) {
-                    listPermissionsNeeded.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-                }
-
-                int writeExternalStoragePermission = ActivityCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
-                if (writeExternalStoragePermission != PackageManager.PERMISSION_GRANTED) {
-                    listPermissionsNeeded.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-                }
-            }
-
-            if (!listPermissionsNeeded.isEmpty()) {
-                requestPermissions(listPermissionsNeeded.toArray(new String[listPermissionsNeeded.size()]), DIALOG_GALLERY_PERMISSION_REQUEST);
-                return false;
-            }
-        }
+        // The system photo picker grants access to the selected URI itself.
 
         return true;
     }
@@ -2241,10 +2216,9 @@ public class VisitSummaryActivity_New extends LocalConfigActivity implements Ada
                 startActivityForResult(cameraIntent, CameraActivity.TAKE_IMAGE);
             }
         } else if (item == 1) {
-            if (checkAndRequestPermissions(item)) {
-                Intent intent = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-                startActivityForResult(intent, PICK_IMAGE_FROM_GALLERY);
-            }
+            pickImage.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                    .build());
         }
     }
 
@@ -3744,24 +3718,17 @@ public class VisitSummaryActivity_New extends LocalConfigActivity implements Ada
                 String mCurrentPhotoPath = data.getStringExtra("RESULT");
                 saveImage(mCurrentPhotoPath);
             }
-        } else if (requestCode == PICK_IMAGE_FROM_GALLERY) {
-            if (data != null) {
-                Uri selectedImage = data.getData();
-                String[] filePath = {MediaStore.Images.Media.DATA};
-                Cursor c = getContentResolver().query(selectedImage, filePath, null, null, null);
-                c.moveToFirst();
-                int columnIndex = c.getColumnIndex(filePath[0]);
-                String picturePath = c.getString(columnIndex);
-                c.close();
-                //Bitmap thumbnail = (BitmapFactory.decodeFile(picturePath));
-                Log.v("path", picturePath + "");
+        }
+    }
 
-                // copy & rename the file
-                String finalImageName = UUID.randomUUID().toString();
-                final String finalFilePath = AppConstants.IMAGE_PATH + finalImageName + ".jpg";
-                BitmapUtils.copyFile(picturePath, finalFilePath);
-                compressImageAndSave(finalFilePath);
-            }
+    private void savePickedImage(Uri selectedImage) {
+        if (selectedImage == null) return;
+        String finalFilePath = AppConstants.IMAGE_PATH + UUID.randomUUID() + ".jpg";
+        try {
+            BitmapUtils.copyUriToFile(this, selectedImage, finalFilePath);
+            compressImageAndSave(finalFilePath);
+        } catch (IOException | RuntimeException e) {
+            Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -9,9 +9,6 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -19,7 +16,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.StrictMode;
-import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -42,6 +38,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.biometric.BiometricManager;
@@ -89,8 +88,8 @@ import org.intelehealth.unicef.utilities.UrlModifiers;
 import org.intelehealth.unicef.utilities.exception.DAOException;
 import org.intelehealth.ihutils.ui.CameraActivity;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -109,7 +108,8 @@ public class MyProfileActivity extends LocalConfigActivity implements SendSelect
     String selectedGender, profileImagePAth = "", errorMsg = "", mSelectedCountryCode = "", dobToDb;
     ImageView ivProfileImage, ivIsInternet, refresh;
     SessionManager sessionManager;
-    private static final int PICK_IMAGE_FROM_GALLERY = 2001;
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), this::savePickedImage);
     private Handler mBackgroundHandler;
     private static final int GROUP_PERMISSION_REQUEST = 1000;
     RadioButton rbMale, rbFemale, rbOther;
@@ -692,8 +692,9 @@ public class MyProfileActivity extends LocalConfigActivity implements SendSelect
                     startActivityForResult(cameraIntent, CameraActivity.TAKE_IMAGE);
 
                 } else if (item == 1) {
-                    Intent intent = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-                    startActivityForResult(intent, PICK_IMAGE_FROM_GALLERY);
+                    pickImage.launch(new PickVisualMediaRequest.Builder()
+                            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                            .build());
                 } else if (options[item].equals("Cancel")) {
                     dialog.dismiss();
                 }
@@ -842,49 +843,19 @@ public class MyProfileActivity extends LocalConfigActivity implements SendSelect
 
                 saveImage(mCurrentPhotoPath);
             }
-        } else if (requestCode == PICK_IMAGE_FROM_GALLERY) {
-            if (data != null) {
-                try {
-                    Uri selectedImage = data.getData();
-                    String[] filePath = {MediaStore.Images.Media.DATA};
-                    Cursor c = getContentResolver().query(selectedImage, filePath, null, null, null);
-                    c.moveToFirst();
-                    int columnIndex = c.getColumnIndex(filePath[0]);
-                    String picturePath = c.getString(columnIndex);
-                    c.close();
-                    //Bitmap thumbnail = (BitmapFactory.decodeFile(picturePath));
-                    Log.v("path", picturePath + "");
+        }
+    }
 
-                    // copy & rename the file
-                    String finalImageName = UUID.randomUUID().toString();
-                    final String finalFilePath = AppConstants.IMAGE_PATH + finalImageName + ".jpg";
-
-                    Bitmap bitmap = BitmapFactory.decodeFile(picturePath);
-                    ByteArrayOutputStream stream = new ByteArrayOutputStream();
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 20, stream);
-                    ivProfileImage.invalidate();
-
-                    Thread thread = new Thread() {
-                        @Override
-                        public void run() {
-                            runOnUiThread(new Runnable() //run on ui thread
-                            {
-                                public void run() {
-                                    Glide.with(MyProfileActivity.this).load(finalFilePath).thumbnail(0.3f).centerCrop().diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true).into(ivProfileImage);
-                                }
-                            });
-                        }
-                    };
-                    thread.start();
-
-                    BitmapUtils.copyFile(picturePath, finalFilePath);
-                    compressImageAndSave(finalFilePath);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-
-
-            }
+    private void savePickedImage(Uri selectedImage) {
+        if (selectedImage == null) return;
+        String finalFilePath = AppConstants.IMAGE_PATH + UUID.randomUUID() + ".jpg";
+        try {
+            BitmapUtils.copyUriToFile(this, selectedImage, finalFilePath);
+            Glide.with(this).load(finalFilePath).thumbnail(0.3f).centerCrop()
+                    .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true).into(ivProfileImage);
+            compressImageAndSave(finalFilePath);
+        } catch (IOException | RuntimeException e) {
+            Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -948,16 +919,11 @@ public class MyProfileActivity extends LocalConfigActivity implements SendSelect
 
     private boolean checkAndRequestPermissions() {
         int cameraPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA);
-        int writeExternalStoragePermission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
 
         List<String> listPermissionsNeeded = new ArrayList<>();
 
         if (cameraPermission != PackageManager.PERMISSION_GRANTED) {
             listPermissionsNeeded.add(Manifest.permission.CAMERA);
-        }
-        if (writeExternalStoragePermission != PackageManager.PERMISSION_GRANTED) {
-            listPermissionsNeeded.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            listPermissionsNeeded.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
         }
         if (!listPermissionsNeeded.isEmpty()) {
             ActivityCompat.requestPermissions(this, listPermissionsNeeded.toArray(new String[listPermissionsNeeded.size()]), GROUP_PERMISSION_REQUEST);
