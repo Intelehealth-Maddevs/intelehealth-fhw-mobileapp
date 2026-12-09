@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.StrictMode;
 import android.provider.MediaStore;
+import android.webkit.MimeTypeMap;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -25,6 +26,9 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -47,6 +51,7 @@ import org.intelehealth.unicef.ui2.utils.CheckInternetAvailability;
 import org.intelehealth.unicef.utilities.BitmapUtils;
 
 import java.io.File;
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -62,7 +67,8 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
     ImageView ivSendAttachment, ivSendMessage;
     LinearLayout layoutCamera, layoutGallery, layoutDocument;
     View layoutChooseOptions;
-    private static final int PICK_IMAGE_FROM_GALLERY = 2001;
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickMedia = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), this::savePickedMedia);
     private static final int PICKFILE_RESULT_CODE = 2002;
 
     private Handler mBackgroundHandler;
@@ -183,21 +189,9 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
 
         layoutGallery.setOnClickListener(v -> {
             layoutMediaOptions.setVisibility(View.GONE);
-          /*  Intent intent = new Intent();
-            intent.setType("image/* video/*");
-            intent.setAction(Intent.ACTION_GET_CONTENT);
-            startActivityForResult(Intent.createChooser(intent,"Select Video"),PICK_IMAGE_FROM_GALLERY);
-
-            Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-            startActivityForResult(intent, PICK_IMAGE_FROM_GALLERY);*/
-           /* Intent pickIntent = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-            pickIntent.setType("image/* video/*");
-            startActivityForResult(pickIntent, PICK_IMAGE_FROM_GALLERY);*/
-
-            Intent photoPickerIntent = new Intent(Intent.ACTION_PICK);
-            photoPickerIntent.setType("*/*");
-            photoPickerIntent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
-            startActivityForResult(photoPickerIntent, PICK_IMAGE_FROM_GALLERY);
+            pickMedia.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE)
+                    .build());
         });
 
         layoutDocument.setOnClickListener(new View.OnClickListener() {
@@ -229,50 +223,6 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
                 String mCurrentPhotoPath = data.getStringExtra("RESULT");
                 saveImage(mCurrentPhotoPath);
             }
-        } else if (requestCode == PICK_IMAGE_FROM_GALLERY) {
-            if (data != null) {
-                Uri selectedImage = data.getData();
-                Log.d(TAG, "onActivityResult: selectedImage : " + selectedImage);
-                if (selectedImage.toString().toLowerCase().contains("image") || selectedImage.toString().toLowerCase().contains(".jpeg") || selectedImage.toString().toLowerCase().contains(".jpg")) {
-                    Log.d(TAG, "onActivityResult: im image if");
-                    //handle image
-                    String[] filePath = {MediaStore.Images.Media.DATA};
-                    Cursor c = getContentResolver().query(selectedImage, filePath, null, null, null);
-                    c.moveToFirst();
-                    int columnIndex = c.getColumnIndex(filePath[0]);
-                    String picturePath = c.getString(columnIndex);
-                    c.close();
-                    //Bitmap thumbnail = (BitmapFactory.decodeFile(picturePath));
-                    Log.v("path", picturePath + "");
-
-                    // copy & rename the file
-                    String finalImageName = UUID.randomUUID().toString();
-                    final String finalFilePath = AppConstants.IMAGE_PATH + finalImageName + ".jpg";
-                    BitmapUtils.copyFile(picturePath, finalFilePath);
-                    compressImageAndSave(finalFilePath);
-                } else if (selectedImage.toString().toLowerCase().contains("video") || selectedImage.toString().toLowerCase().contains(".mp4")) {
-                    //handle video
-                    String filemanagerstring = selectedImage.getPath();
-                    Log.d(TAG, "onActivityResult: video result : " + filemanagerstring);
-
-                    // MEDIA GALLERY
-                    String selectedImagePath = getPath(selectedImage);
-                    if (selectedImagePath != null) {
-                        ChatHelpModel c1 = new ChatHelpModel("", "", "",
-                                getCurrentTime(), "", false,
-                                false, true, false, false,
-                                false, false, false, selectedImagePath,
-                                "");
-                        chattingDetailsList.add(c1);
-                        Log.d(TAG, "saveImage: chattingDetailsList size : " + chattingDetailsList.size());
-                        chatHelpAdapter_new = new ChatHelpAdapter_New(this, chattingDetailsList, this);
-                        rvChatSupport.setAdapter(chatHelpAdapter_new);
-                    }
-
-                }
-
-
-            }
         } else if (requestCode == PICKFILE_RESULT_CODE) {
             Uri uri = data.getData();
             String selectedDocPath = getPathNew(uri);
@@ -293,6 +243,41 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
         }
     }
 
+    private void savePickedMedia(Uri selectedMedia) {
+        if (selectedMedia == null) return;
+        String mimeType = getContentResolver().getType(selectedMedia);
+        if (mimeType == null) {
+            Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean isVideo = mimeType.startsWith("video/");
+        if (!isVideo && !mimeType.startsWith("image/")) {
+            Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String extension = isVideo ? MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) : "jpg";
+        if (extension == null) extension = isVideo ? "mp4" : "jpg";
+        String localPath = AppConstants.IMAGE_PATH + UUID.randomUUID() + "." + extension;
+        getBackgroundHandler().post(() -> {
+            try {
+                BitmapUtils.copyUriToFile(this, selectedMedia, localPath);
+                if (isVideo) {
+                    runOnUiThread(() -> {
+                        ChatHelpModel item = new ChatHelpModel("", "", "", getCurrentTime(), "", false,
+                                false, true, false, false, false, false, false, localPath, "");
+                        chattingDetailsList.add(item);
+                        chatHelpAdapter_new = new ChatHelpAdapter_New(this, chattingDetailsList, this);
+                        rvChatSupport.setAdapter(chatHelpAdapter_new);
+                    });
+                } else {
+                    compressImageAndSave(localPath);
+                }
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
     public String getPathNew(Uri uri) {
 
         String path = null;
@@ -309,20 +294,6 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
         }
 
         return ((path == null || path.isEmpty()) ? (uri.getPath()) : path);
-    }
-
-    public String getPath(Uri uri) {
-        String[] projection = {MediaStore.Video.Media.DATA};
-        Cursor cursor = getContentResolver().query(uri, projection, null, null, null);
-        if (cursor != null) {
-            // HERE YOU WILL GET A NULLPOINTER IF CURSOR IS NULL
-            // THIS CAN BE, IF YOU USED OI FILE MANAGER FOR PICKING THE MEDIA
-            int column_index = cursor
-                    .getColumnIndexOrThrow(MediaStore.Video.Media.DATA);
-            cursor.moveToFirst();
-            return cursor.getString(column_index);
-        } else
-            return null;
     }
 
     private void saveImage(String picturePath) {
@@ -483,7 +454,6 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
         int cameraPermission = ContextCompat.checkSelfPermission(this,
                 Manifest.permission.CAMERA);
         int getAccountPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.GET_ACCOUNTS);
-        int writeExternalStoragePermission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
         int phoneStatePermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE);
 
         List<String> listPermissionsNeeded = new ArrayList<>();
@@ -493,10 +463,6 @@ public class ChatHelpActivity_New extends LocalConfigActivity implements ClickLi
         }
         if (getAccountPermission != PackageManager.PERMISSION_GRANTED) {
             listPermissionsNeeded.add(Manifest.permission.GET_ACCOUNTS);
-        }
-        if (writeExternalStoragePermission != PackageManager.PERMISSION_GRANTED) {
-            listPermissionsNeeded.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            listPermissionsNeeded.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
         }
         if (phoneStatePermission != PackageManager.PERMISSION_GRANTED) {
             listPermissionsNeeded.add(Manifest.permission.READ_PHONE_STATE);

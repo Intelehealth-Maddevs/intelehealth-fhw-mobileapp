@@ -3,12 +3,10 @@ package org.intelehealth.unicef.activities.additionalDocumentsActivity;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -17,6 +15,9 @@ import android.view.View;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.widget.Toolbar;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -39,6 +40,7 @@ import org.intelehealth.unicef.utilities.UuidDictionary;
 import org.intelehealth.unicef.utilities.exception.DAOException;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -46,7 +48,8 @@ import java.util.UUID;
 
 public class AdditionalDocumentsActivity extends LocalConfigActivity implements AdapterInterface {
 
-    private static final int PICK_IMAGE_FROM_GALLERY = 2001;
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickImage = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), this::savePickedImage);
     private String patientUuid;
     private String visitUuid;
     private String encounterVitals;
@@ -141,24 +144,17 @@ public class AdditionalDocumentsActivity extends LocalConfigActivity implements 
                 String mCurrentPhotoPath = data.getStringExtra("RESULT");
                 saveImage(mCurrentPhotoPath);
             }
-        } else if (requestCode == PICK_IMAGE_FROM_GALLERY) {
-            if (data != null) {
-                Uri selectedImage = data.getData();
-                String[] filePath = {MediaStore.Images.Media.DATA};
-                Cursor c = getContentResolver().query(selectedImage, filePath, null, null, null);
-                c.moveToFirst();
-                int columnIndex = c.getColumnIndex(filePath[0]);
-                String picturePath = c.getString(columnIndex);
-                c.close();
-                //Bitmap thumbnail = (BitmapFactory.decodeFile(picturePath));
-                Log.v("path", picturePath + "");
+        }
+    }
 
-                // copy & rename the file
-                String finalImageName = UUID.randomUUID().toString();
-                final String finalFilePath = AppConstants.IMAGE_PATH + finalImageName + ".jpg";
-                BitmapUtils.copyFile(picturePath, finalFilePath);
-                compressImageAndSave(finalFilePath);
-            }
+    private void savePickedImage(Uri selectedImage) {
+        if (selectedImage == null) return;
+        String finalFilePath = AppConstants.IMAGE_PATH + UUID.randomUUID() + ".jpg";
+        try {
+            BitmapUtils.copyUriToFile(this, selectedImage, finalFilePath);
+            compressImageAndSave(finalFilePath);
+        } catch (IOException | RuntimeException e) {
+            Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -215,8 +211,9 @@ public class AdditionalDocumentsActivity extends LocalConfigActivity implements 
                     startActivityForResult(cameraIntent, CameraActivity.TAKE_IMAGE);
 
                 } else if (item == 1) {
-                    Intent intent = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-                    startActivityForResult(intent, PICK_IMAGE_FROM_GALLERY);
+                    pickImage.launch(new PickVisualMediaRequest.Builder()
+                            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                            .build());
                 } else if (options[item].equals("Cancel")) {
                     dialog.dismiss();
                 }
