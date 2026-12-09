@@ -355,8 +355,8 @@ public class CameraActivity extends AppCompatActivity {
         try {
             provider.unbindAll();
             provider.bindToLifecycle(this, cameraSelector, preview, imageCapture);
-        } catch (Exception ignored) {
-            // this point should not be reached
+        } catch (Exception error) {
+            Log.e(TAG, "Unable to bind camera use cases", error);
         }
     }
 
@@ -364,7 +364,7 @@ public class CameraActivity extends AppCompatActivity {
         return new ResolutionSelector
                 .Builder()
                 .setAspectRatioStrategy(new AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO))
-                .setResolutionStrategy(new ResolutionStrategy(new Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER))
+                .setResolutionStrategy(new ResolutionStrategy(new Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
                 .build();
 
     }

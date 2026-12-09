@@ -6,11 +6,9 @@ import android.app.Activity;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.MediaStore;
 import android.util.Log;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -21,6 +19,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultCallback;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -68,6 +67,7 @@ import org.intelehealth.ihutils.ui.CameraActivity;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -1024,45 +1024,19 @@ public class VisitCreationActivity extends LocalConfigActivity implements VisitC
                     }
                 }
             });
-    ActivityResultLauncher<Intent> mStartForGalleryResult = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
-            new ActivityResultCallback<ActivityResult>() {
-                @Override
-                public void onActivityResult(ActivityResult result) {
-                    if (result.getResultCode() == Activity.RESULT_OK) {
-                        Intent data = result.getData();
-                        String currentPhotoPath = "";
-                        if (data != null) {
-                            Uri selectedImage = data.getData();
-                            String[] filePath = {MediaStore.Images.Media.DATA};
-                            Cursor c = getContentResolver().query(selectedImage, filePath, null, null, null);
-                            c.moveToFirst();
-                            int columnIndex = c.getColumnIndex(filePath[0]);
-                            String picturePath = c.getString(columnIndex);
-                            c.close();
-                            //Bitmap thumbnail = (BitmapFactory.decodeFile(picturePath));
-                            Log.v("path", picturePath + "");
-
-                            // copy & rename the file
-                            mLastSelectedImageName = UUID.randomUUID().toString();
-                            currentPhotoPath = AppConstants.IMAGE_PATH + mLastSelectedImageName + ".jpg";
-                            BitmapUtils.copyFile(picturePath, currentPhotoPath);
-
-                            // Handle the Intent
-
-
-                            Bundle bundle = new Bundle();
-                            bundle.putString("image", currentPhotoPath);
-                            imageUtilsListener.onImageReady(bundle);
-
-                            //physicalExamMap.setImagePath(mCurrentPhotoPath);
-                            Log.i(TAG, currentPhotoPath);
-                            //physicalExamMap.displayImage(this, filePath.getAbsolutePath(), imageName);
-                            updateImageDatabase(mLastSelectedImageName);
-                        } else {
-                            Toast.makeText(VisitCreationActivity.this, getResources().getString(R.string.unable_to_pick_data), Toast.LENGTH_SHORT).show();
-                        }
-
-                    }
+    ActivityResultLauncher<PickVisualMediaRequest> mStartForGalleryResult = registerForActivityResult(
+            new ActivityResultContracts.PickVisualMedia(), selectedImage -> {
+                if (selectedImage == null) return;
+                VisitCreationActivity.this.mLastSelectedImageName = UUID.randomUUID().toString();
+                String currentPhotoPath = AppConstants.IMAGE_PATH + VisitCreationActivity.this.mLastSelectedImageName + ".jpg";
+                try {
+                    BitmapUtils.copyUriToFile(this, selectedImage, currentPhotoPath);
+                    Bundle bundle = new Bundle();
+                    bundle.putString("image", currentPhotoPath);
+                    VisitCreationActivity.this.imageUtilsListener.onImageReady(bundle);
+                    updateImageDatabase(VisitCreationActivity.this.mLastSelectedImageName);
+                } catch (IOException | RuntimeException e) {
+                    Toast.makeText(this, R.string.unable_to_pick_data, Toast.LENGTH_SHORT).show();
                 }
             });
 
@@ -1089,12 +1063,12 @@ public class VisitCreationActivity extends LocalConfigActivity implements VisitC
     }
 
     private void galleryStart() {
-        Intent intent = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-        mStartForGalleryResult.launch(intent);
+        mStartForGalleryResult.launch(new PickVisualMediaRequest.Builder()
+                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                .build());
     }
 
     private static final int MY_CAMERA_REQUEST_CODE = 1001;
-    private static final int PICK_IMAGE_FROM_GALLERY = 2001;
 
     private void selectImage() {
         final CharSequence[] options = {getString(R.string.take_photo), getString(R.string.choose_from_gallery), getString(R.string.cancel)};

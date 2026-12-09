@@ -1,11 +1,13 @@
 package org.intelehealth.unicef.utilities;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.media.ExifInterface;
+import android.net.Uri;
 import android.util.Log;
 
 import java.io.ByteArrayInputStream;
@@ -19,6 +21,29 @@ import java.io.OutputStream;
 
 public class BitmapUtils {
     private static final String TAG = "BitmapUtils";
+
+    /** Copies a picker URI into the app's existing local image storage. */
+    public static void copyUriToFile(Context context, Uri uri, String outputPath) throws IOException {
+        File outputFile = new File(outputPath);
+        File parent = outputFile.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("Unable to create media directory");
+        }
+        try (InputStream in = context.getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(outputFile)) {
+            if (in == null) {
+                throw new IOException("Unable to open selected media");
+            }
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                out.write(buffer, 0, count);
+            }
+        } catch (IOException | RuntimeException error) {
+            outputFile.delete();
+            throw error;
+        }
+    }
     /**
      * Rotate an image if required.
      *
